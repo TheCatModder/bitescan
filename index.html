@@ -906,24 +906,43 @@
 
     async function syncHealthConnect() {
       const plugins = window.Capacitor?.Plugins || {};
-      const plugin = plugins.HealthConnect || plugins.GoogleFit || plugins.CapacitorHealthConnect;
+      const plugin = plugins.Health || plugins.HealthConnect || plugins.GoogleFit || plugins.CapacitorHealthConnect;
       if (!plugin) {
         const available = Object.keys(plugins).join(', ') || 'none';
         showToast(`Plugin not found. Available: ${available}`);
         return;
       }
       try {
-        if (plugin.requestHealthPermissions) {
+        if (plugin.requestAuthorization) {
+          await plugin.requestAuthorization({ read: ['steps'], write: [] });
+        } else if (plugin.requestHealthPermissions) {
           await plugin.requestHealthPermissions({ read: ['Steps'], write: [] });
         } else if (plugin.requestPermissions) {
           await plugin.requestPermissions({ read: ['steps'] });
         }
         const now = new Date();
         const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
-        const res = await plugin.readRecords?.({ type: 'Steps', startTime: startOfDay, endTime: now.toISOString() });
-        const total = Array.isArray(res?.records)
-          ? res.records.reduce((sum, r) => sum + (Number(r.count) || 0), 0)
-          : Number(res?.steps || 0);
+        let res = null;
+        if (plugin.queryAggregated) {
+          res = await plugin.queryAggregated({ startDate: startOfDay, endDate: now.toISOString(), dataType: 'steps', bucket: 'day' });
+        } else if (plugin.readRecords) {
+          res = await plugin.readRecords({ type: 'Steps', startTime: startOfDay, endTime: now.toISOString() });
+        } else if (plugin.query) {
+          res = await plugin.query({ startDate: startOfDay, endDate: now.toISOString(), dataType: 'steps' });
+        }
+        let total = 0;
+        if (Array.isArray(res?.samples)) {
+          total = res.samples.reduce((sum, r) => sum + (Number(r.value) || 0), 0);
+        } else if (Array.isArray(res?.aggregatedData)) {
+          total = res.aggregatedData.reduce((sum, r) => sum + (Number(r.value) || 0), 0);
+        } else if (Array.isArray(res?.records)) {
+          total = res.records.reduce((sum, r) => sum + (Number(r.count) || 0), 0);
+        } else if (res?.value !== undefined) {
+          total = Number(res.value) || 0;
+        } else if (res?.steps !== undefined) {
+          total = Number(res.steps) || 0;
+        }
+        total = Math.round(total);
         if (!state.steps) state.steps = {};
         state.steps[todayKey()] = total;
         state.healthConnected = true;
