@@ -94,6 +94,17 @@
       <!-- ================================================================= -->
       <section id="view-today" class="space-y-4">
 
+        <!-- Weekly Food Log Timetable -->
+        <div class="bg-card border border-line rounded-3xl p-3.5 shadow-card space-y-2.5">
+          <div class="flex items-center justify-between px-0.5">
+            <h3 class="text-[11px] font-extrabold uppercase tracking-wider text-muted">Food Log — This Week</h3>
+            <span id="food-selected-date-label" class="text-[11px] font-bold text-forest bg-forest-soft px-2.5 py-0.5 rounded-full">Today</span>
+          </div>
+          <div id="food-week-timetable" class="grid grid-cols-7 gap-1.5">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
         <!-- Calorie Hero Card -->
         <div class="bg-card border border-line rounded-3xl p-5 shadow-card flex items-center justify-between gap-4">
           <div class="space-y-1">
@@ -506,11 +517,30 @@
   <!-- MODAL: LOG MEAL                                                       -->
   <!-- ===================================================================== -->
   <div id="meal-modal" class="hidden fixed inset-0 z-50 bg-ink/40 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="w-full max-w-md bg-card rounded-t-3xl sm:rounded-3xl p-5 border border-line space-y-4">
+    <div class="w-full max-w-md max-h-[90vh] overflow-y-auto bg-card rounded-t-3xl sm:rounded-3xl p-5 border border-line space-y-4">
       <div class="flex items-center justify-between">
         <h3 class="text-base font-extrabold text-ink">Log a Meal</h3>
         <button type="button" onclick="closeMealModal()" class="w-8 h-8 rounded-full bg-surface text-muted font-bold flex items-center justify-center">✕</button>
       </div>
+
+      <!-- AI Food Scan (Image) & AI Text Analysis -->
+      <div class="bg-surface border border-line rounded-2xl p-3 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-forest">✨ AI Food Scanner</span>
+          <span id="ai-scan-status" class="text-[10px] font-bold text-muted"></span>
+        </div>
+        <div class="flex items-center gap-2">
+          <input id="ai-meal-text" type="text" placeholder="Describe meal (e.g. 2 boiled eggs & toast)"
+            class="flex-1 bg-card border border-line rounded-xl px-3 py-2 text-xs font-medium text-ink focus:outline-none focus:border-forest" />
+          <button type="button" onclick="analyzeMealWithAI()" class="bg-forest hover:bg-forest-hover text-white text-xs font-bold px-3 py-2 rounded-xl active:scale-95 shrink-0">Analyze</button>
+        </div>
+        <label class="w-full flex items-center justify-center gap-2 bg-card hover:bg-line/50 border border-dashed border-forest/40 rounded-xl py-2.5 text-xs font-bold text-forest cursor-pointer active:scale-[0.99]">
+          <span>📷</span>
+          <span>Scan Food Photo with AI</span>
+          <input id="ai-meal-photo" type="file" accept="image/*" capture="environment" class="hidden" onchange="analyzeMealPhotoWithAI(event)" />
+        </label>
+      </div>
+
       <form id="log-meal-form" class="space-y-3">
         <div>
           <label class="text-[11px] font-bold text-muted">Meal name</label>
@@ -619,6 +649,7 @@
 
     let state = loadState();
     let selectedDayIdx = new Date().getDay();
+    let selectedFoodDate = todayKey();
     let restInterval = null;
     let restSeconds = 90;
 
@@ -672,8 +703,47 @@
     // =========================================================================
     // TODAY VIEW
     // =========================================================================
+    function renderFoodWeekTimetable() {
+      const grid = document.getElementById('food-week-timetable');
+      const label = document.getElementById('food-selected-date-label');
+      if (!grid) return;
+
+      const today = todayKey();
+      const weekDates = getWeekDateMap();
+
+      if (label) {
+        if (selectedFoodDate === today) {
+          label.textContent = 'Today';
+        } else {
+          const dt = new Date(selectedFoodDate + 'T00:00:00');
+          label.textContent = dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+        }
+      }
+
+      grid.innerHTML = DAYS.map((day, idx) => {
+        const dKey = weekDates[idx];
+        const meals = state.meals[dKey] || [];
+        const cal = meals.reduce((s, m) => s + (Number(m.cal) || 0), 0);
+        const isSelected = dKey === selectedFoodDate;
+        const isToday = dKey === today;
+        return `
+          <button type="button" onclick="selectFoodDate('${dKey}')"
+            class="flex flex-col items-center py-2 px-1 rounded-2xl border text-center transition ${isSelected ? 'bg-forest text-white border-forest' : isToday ? 'bg-forest-soft text-forest border-forest/30' : 'bg-surface text-ink border-line'}">
+            <span class="text-[10px] font-bold opacity-80">${day}</span>
+            <span class="text-[9px] font-extrabold mt-0.5 tabular-nums">${cal > 0 ? cal : '—'}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectFoodDate(dateKey) {
+      selectedFoodDate = dateKey;
+      renderToday();
+    }
+
     function renderToday() {
-      const d = todayKey();
+      renderFoodWeekTimetable();
+      const d = selectedFoodDate || todayKey();
       const meals = state.meals[d] || [];
       const totals = meals.reduce((acc, m) => {
         acc.cal += Number(m.cal) || 0;
@@ -877,9 +947,111 @@
     function openMealModal() { document.getElementById('meal-modal').classList.remove('hidden'); }
     function closeMealModal() { document.getElementById('meal-modal').classList.add('hidden'); }
 
+    function setAiScanStatus(msg, isError = false) {
+      const el = document.getElementById('ai-scan-status');
+      if (!el) return;
+      el.textContent = msg;
+      el.className = isError ? 'text-[10px] font-bold text-danger' : 'text-[10px] font-bold text-forest';
+    }
+
+    function fillMealForm(data) {
+      if (data.name) document.getElementById('meal-name').value = data.name;
+      if (data.cal !== undefined) document.getElementById('meal-cal').value = Math.round(Number(data.cal) || 0);
+      if (data.protein !== undefined) document.getElementById('meal-protein').value = Math.round(Number(data.protein) || 0);
+      if (data.carbs !== undefined) document.getElementById('meal-carbs').value = Math.round(Number(data.carbs) || 0);
+      if (data.fat !== undefined) document.getElementById('meal-fat').value = Math.round(Number(data.fat) || 0);
+    }
+
+    async function callGeminiNutrition(parts) {
+      const apiKey = getGeminiApiKey();
+      if (!apiKey) {
+        setAiScanStatus('Add API key in Goals first', true);
+        showToast('Add your Gemini API key in Goals → Gemini API Key first.');
+        return null;
+      }
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: 'OBJECT',
+              properties: {
+                name: { type: 'STRING' },
+                cal: { type: 'NUMBER' },
+                protein: { type: 'NUMBER' },
+                carbs: { type: 'NUMBER' },
+                fat: { type: 'NUMBER' }
+              },
+              required: ['name', 'cal', 'protein', 'carbs', 'fat']
+            }
+          }
+        })
+      });
+      const json = await res.json();
+      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!text) return null;
+      return JSON.parse(text);
+    }
+
+    async function analyzeMealWithAI() {
+      const text = document.getElementById('ai-meal-text').value.trim();
+      if (!text) {
+        setAiScanStatus('Type a meal first', true);
+        return;
+      }
+      setAiScanStatus('Analyzing...');
+      try {
+        const result = await callGeminiNutrition([
+          { text: `Estimate total nutrition for this meal and return JSON with name, cal, protein, carbs, fat (grams). Meal: "${text}"` }
+        ]);
+        if (result) {
+          fillMealForm(result);
+          setAiScanStatus('Filled! Review & save');
+          showToast('AI filled your meal nutrition!');
+        } else {
+          setAiScanStatus('Could not analyze', true);
+        }
+      } catch (err) {
+        console.error(err);
+        setAiScanStatus('Error analyzing meal', true);
+      }
+    }
+
+    async function analyzeMealPhotoWithAI(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      setAiScanStatus('Scanning photo...');
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const base64 = String(reader.result).split(',')[1];
+          const result = await callGeminiNutrition([
+            { text: 'Identify the food in this photo and estimate total nutrition as JSON with name, cal, protein, carbs, fat (grams).' },
+            { inlineData: { mimeType: file.type || 'image/jpeg', data: base64 } }
+          ]);
+          if (result) {
+            fillMealForm(result);
+            setAiScanStatus('Photo scanned! Review & save');
+            showToast('AI scanned your food photo!');
+          } else {
+            setAiScanStatus('Could not scan photo', true);
+          }
+        } catch (err) {
+          console.error(err);
+          setAiScanStatus('Error scanning photo', true);
+        } finally {
+          event.target.value = '';
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
     document.getElementById('log-meal-form').addEventListener('submit', e => {
       e.preventDefault();
-      const d = todayKey();
+      const d = selectedFoodDate || todayKey();
       if (!state.meals[d]) state.meals[d] = [];
       state.meals[d].push({
         id: String(Date.now()),
@@ -898,7 +1070,7 @@
     });
 
     function deleteMeal(id) {
-      const d = todayKey();
+      const d = selectedFoodDate || todayKey();
       state.meals[d] = (state.meals[d] || []).filter(m => m.id !== id);
       saveState();
       renderToday();
