@@ -1181,18 +1181,32 @@
     function renderWorkouts() {
       renderWeeklyTimetable();
       const splits = Object.keys(state.workouts.splits);
-      if (!state.workouts.splits[state.workouts.activeSplit]) {
+      const isRest = state.workouts.activeSplit === 'Rest';
+      if (!isRest && !state.workouts.splits[state.workouts.activeSplit]) {
         state.workouts.activeSplit = splits[0] || 'Push';
       }
 
       const tabsEl = document.getElementById('workout-split-tabs');
       tabsEl.innerHTML = splits.map(s => {
         const active = s === state.workouts.activeSplit;
-        return `<button type="button" onclick="selectWorkoutSplit('${s}')" class="px-4 py-2 rounded-2xl text-xs font-bold shrink-0 transition ${active ? 'bg-forest text-white shadow-sm' : 'bg-card border border-line text-muted'}">${s}</button>`;
+        return `<button type="button" onclick="selectWorkoutSplit('${s.replace(/'/g, "\\'")}')" class="px-4 py-2 rounded-2xl text-xs font-bold shrink-0 transition ${active ? 'bg-forest text-white shadow-sm' : 'bg-card border border-line text-muted'}">${s}</button>`;
       }).join('');
 
-      const exList = state.workouts.splits[state.workouts.activeSplit] || [];
       const exEl = document.getElementById('exercises-list');
+      const addForm = document.getElementById('add-exercise-form');
+      if (state.workouts.activeSplit === 'Rest') {
+        if (addForm) addForm.classList.add('hidden');
+        exEl.innerHTML = `<div class="bg-card border border-line rounded-3xl p-6 text-center space-y-1.5 shadow-card">
+          <p class="text-2xl">😴</p>
+          <p class="text-sm font-extrabold text-ink">Rest Day</p>
+          <p class="text-xs text-muted">Recover, hit your protein & steps, or assign a split above.</p>
+        </div>`;
+        renderWorkoutHistory();
+        return;
+      }
+      if (addForm) addForm.classList.remove('hidden');
+
+      const exList = state.workouts.splits[state.workouts.activeSplit] || [];
       exEl.innerHTML = exList.map((ex, exIdx) => `
         <div class="bg-card border border-line rounded-3xl p-4 shadow-card space-y-2.5">
           <div class="flex items-center justify-between">
@@ -1259,32 +1273,37 @@
 
     function selectScheduleDay(idx) {
       selectedDayIdx = idx;
-      const assigned = state.workouts.schedule[idx];
-      if (assigned && assigned !== 'Rest' && state.workouts.splits[assigned]) {
-        state.workouts.activeSplit = assigned;
-      }
+      const assigned = state.workouts.schedule[idx] || 'Rest';
+      state.workouts.activeSplit = assigned;
+      saveState();
       renderWorkouts();
     }
 
     function assignDaySplit(val) {
       state.workouts.schedule[selectedDayIdx] = val;
-      if (val !== 'Rest' && state.workouts.splits[val]) {
-        state.workouts.activeSplit = val;
-      }
+      state.workouts.activeSplit = val;
       saveState();
       renderWorkouts();
+    }
+
+    function promptNewSplit() {
+      const name = window.prompt('New split name (e.g., Arms, Upper, Core):');
+      if (!name) return;
+      const clean = name.trim();
+      if (!clean) return;
+      if (!state.workouts.splits[clean]) {
+        state.workouts.splits[clean] = [
+          { name: `${clean} Exercise 1`, sets: [{ w: 20, r: 10, done: false }, { w: 20, r: 10, done: false }] }
+        ];
+      }
+      state.workouts.activeSplit = clean;
+      saveState();
+      renderWorkouts();
+      showToast(`Added "${clean}" split!`);
     }
 
     function selectWorkoutSplit(split) {
       state.workouts.activeSplit = split;
-      saveState();
-      renderWorkouts();
-    }
-
-    function addSet(exIdx) {
-      const sets = state.workouts.splits[state.workouts.activeSplit][exIdx].sets;
-      const last = sets[sets.length - 1] || { w: 20, r: 10 };
-      sets.push({ w: last.w, r: last.r, done: false });
       saveState();
       renderWorkouts();
     }
@@ -1650,17 +1669,23 @@
 
       const apiKey = getGeminiApiKey();
       if (!apiKey) {
-        appendCoachMsg('Add your Gemini API key in Goals → Gemini API Key first so I can reply!');
+        appendCoachMsg('Please add your Gemini API key in Goals → Gemini API Key first.');
         return;
       }
 
-      const systemPrompt = `You are a friendly, casual personal trainer texting a client. Keep replies short, encouraging, and practical.
-Client prefs: focus muscles = ${state.workoutPrefs.muscles.join(', ')}, ${state.workoutPrefs.daysPerWeek} days/week, equipment = ${state.workoutPrefs.equipment}.
-Current weekly schedule (0=Sun..6=Sat): ${JSON.stringify(state.workouts.schedule)}.
+      const prefs = state.workoutPrefs;
+      const currentSchedule = Object.entries(state.workouts.schedule)
+        .map(([d, s]) => `${FULL_DAYS[d]}: ${s}`)
+        .join(', ');
+      const systemPrompt = `You are BiteScan's friendly, concise fitness coach.
+User profile: Goals=${state.goals.calories} kcal (${state.goals.protein}g P), Focus muscles=${prefs.muscles.join(', ')}, Days/week=${prefs.daysPerWeek}, Equipment=${prefs.equipment}.
+Current weekly schedule: ${currentSchedule}.
 Current splits: ${Object.keys(state.workouts.splits).join(', ')}.
 
-IMPORTANT: Whenever the user asks to create, change, or edit their workout split or weekly timetable, include a JSON block at the very end of your reply wrapped in \`\`\`json ... \`\`\` with this exact structure:
+IMPORTANT: You have full control over the user's split tabs (pills) and weekly timetable. Whenever the user asks to add, rename, edit, create, change, replace, or delete any split tab/pill, exercise, or weekly timetable day, include a JSON block at the very end of your reply wrapped in \`\`\`json ... \`\`\` with this exact structure:
 {
+  "replaceSplits": false,
+  "deleteSplits": [],
   "splits": {
     "SplitName": [
       { "name": "Exercise Name", "sets": [{ "w": 20, "r": 10, "done": false }, { "w": 20, "r": 10, "done": false }] }
@@ -1668,7 +1693,7 @@ IMPORTANT: Whenever the user asks to create, change, or edit their workout split
   },
   "schedule": { "0": "Rest", "1": "SplitName", "2": "Rest", "3": "SplitName", "4": "Rest", "5": "SplitName", "6": "Rest" }
 }
-Only include splits you want to add/update. Keep exercise weights realistic (0 for bodyweight). If the user is just chatting/asking a question and NOT asking to change their plan, do NOT include the JSON block.`;
+Use "replaceSplits": true when building a brand-new full program so old unused split tabs are cleared automatically, or list specific tab names in "deleteSplits" when removing/renaming individual splits. Keep exercise weights realistic (0 for bodyweight). If the user is just chatting/asking a question and NOT asking to change their plan, do NOT include the JSON block.`;
       const result = await fetchGeminiWithFallback(apiKey, {
         contents: [{ parts: [{ text }] }],
         systemInstruction: { parts: [{ text: systemPrompt }] }
@@ -1681,32 +1706,41 @@ Only include splits you want to add/update. Keep exercise weights realistic (0 f
         if (jsonMatch) {
           try {
             const plan = JSON.parse(jsonMatch[1].trim());
-            const box = document.getElementById('coach-messages');
-            const card = document.createElement('div');
-            card.className = 'bg-forest-soft border border-forest/20 rounded-2xl p-3 max-w-[85%] space-y-2 shadow-card';
             const splitNames = plan.splits ? Object.keys(plan.splits).join(', ') : 'Schedule';
-            card.innerHTML = `<p class="text-[11px] font-bold text-forest">Ready to apply: ${splitNames}</p>
-              <button type="button" class="w-full bg-forest hover:bg-forest-hover text-white text-xs font-bold py-2 rounded-xl active:scale-95">Apply to My Timetable</button>`;
-            card.querySelector('button').onclick = () => {
+            if (plan.replaceSplits && plan.splits && typeof plan.splits === 'object' && Object.keys(plan.splits).length > 0) {
+              state.workouts.splits = { ...plan.splits };
+            } else {
+              if (Array.isArray(plan.deleteSplits)) {
+                plan.deleteSplits.forEach(name => {
+                  delete state.workouts.splits[name];
+                  for (let d = 0; d <= 6; d++) {
+                    if (state.workouts.schedule[d] === name) state.workouts.schedule[d] = 'Rest';
+                  }
+                });
+              }
               if (plan.splits && typeof plan.splits === 'object') {
                 state.workouts.splits = { ...state.workouts.splits, ...plan.splits };
-                const firstSplit = Object.keys(plan.splits)[0];
-                if (firstSplit) state.workouts.activeSplit = firstSplit;
               }
-              if (plan.schedule && typeof plan.schedule === 'object') {
-                for (let d = 0; d <= 6; d++) {
-                  if (plan.schedule[d] !== undefined) state.workouts.schedule[d] = plan.schedule[d];
-                  else if (plan.schedule[String(d)] !== undefined) state.workouts.schedule[d] = plan.schedule[String(d)];
-                }
+            }
+            const firstSplit = plan.splits ? Object.keys(plan.splits)[0] : Object.keys(state.workouts.splits)[0];
+            if (firstSplit && !state.workouts.splits[state.workouts.activeSplit]) {
+              state.workouts.activeSplit = firstSplit;
+            }
+            if (plan.schedule && typeof plan.schedule === 'object') {
+              for (let d = 0; d <= 6; d++) {
+                if (plan.schedule[d] !== undefined) state.workouts.schedule[d] = plan.schedule[d];
+                else if (plan.schedule[String(d)] !== undefined) state.workouts.schedule[d] = plan.schedule[String(d)];
               }
-              saveState();
-              renderWorkouts();
-              renderToday();
-              showToast('Coach updated your workout timetable!');
-              card.querySelector('button').textContent = 'Applied ✓';
-              card.querySelector('button').disabled = true;
-              card.querySelector('button').classList.add('opacity-70');
-            };
+            }
+            saveState();
+            renderWorkouts();
+            renderToday();
+            showToast(`Coach updated your timetable (${splitNames})!`);
+
+            const box = document.getElementById('coach-messages');
+            const card = document.createElement('div');
+            card.className = 'bg-forest-soft border border-forest/20 rounded-2xl px-3.5 py-2.5 max-w-[85%] shadow-card';
+            card.innerHTML = `<p class="text-[11px] font-bold text-forest">✓ Applied to your timetable: ${splitNames}</p>`;
             box.appendChild(card);
             box.scrollTop = box.scrollHeight;
           } catch (err) {
