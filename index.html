@@ -964,6 +964,31 @@
       el.className = isError ? 'text-[10px] font-bold text-danger' : 'text-[10px] font-bold text-forest';
     }
 
+    async function fetchGeminiWithFallback(apiKey, payload) {
+      const models = ['gemini-3-flash-preview', 'gemini-2.5-flash'];
+      let lastError = 'No response from AI.';
+      for (const model of models) {
+        try {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            lastError = data?.error?.message || `HTTP ${res.status}`;
+            continue;
+          }
+          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (text) return { ok: true, text };
+          lastError = data?.candidates?.[0]?.finishReason || 'Empty reply from AI.';
+        } catch (err) {
+          lastError = err?.message || 'Network error.';
+        }
+      }
+      return { ok: false, error: lastError };
+    }
+
     function fillMealForm(data) {
       if (data.name) document.getElementById('meal-name').value = data.name;
       if (data.cal !== undefined) document.getElementById('meal-cal').value = Math.round(Number(data.cal) || 0);
@@ -979,31 +1004,28 @@
         showToast('Add your Gemini API key in Goals → Gemini API Key first.');
         return null;
       }
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: 'OBJECT',
-              properties: {
-                name: { type: 'STRING' },
-                cal: { type: 'NUMBER' },
-                protein: { type: 'NUMBER' },
-                carbs: { type: 'NUMBER' },
-                fat: { type: 'NUMBER' }
-              },
-              required: ['name', 'cal', 'protein', 'carbs', 'fat']
-            }
+      const result = await fetchGeminiWithFallback(apiKey, {
+        contents: [{ parts }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              name: { type: 'STRING' },
+              cal: { type: 'NUMBER' },
+              protein: { type: 'NUMBER' },
+              carbs: { type: 'NUMBER' },
+              fat: { type: 'NUMBER' }
+            },
+            required: ['name', 'cal', 'protein', 'carbs', 'fat']
           }
-        })
+        }
       });
-      const json = await res.json();
-      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) return null;
-      return JSON.parse(text);
+      if (!result.ok) {
+        setAiScanStatus(`Error: ${result.error}`, true);
+        return null;
+      }
+      return JSON.parse(result.text);
     }
 
     async function analyzeMealWithAI() {
@@ -1578,20 +1600,14 @@
       }
 
       const systemPrompt = `You are a friendly, casual personal trainer texting a client. Keep replies short, encouraging, and practical. Client prefs: focus muscles = ${state.workoutPrefs.muscles.join(', ')}, ${state.workoutPrefs.daysPerWeek} days/week, equipment = ${state.workoutPrefs.equipment}.`;
-      try {
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text }] }],
-            systemInstruction: { parts: [{ text: systemPrompt }] }
-          })
-        });
-        const data = await res.json();
-        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'Sorry, could not get a reply right now.';
-        appendCoachMsg(reply);
-      } catch {
-        appendCoachMsg('Connection error—double check your internet and API key.');
+      const result = await fetchGeminiWithFallback(apiKey, {
+        contents: [{ parts: [{ text }] }],
+        systemInstruction: { parts: [{ text: systemPrompt }] }
+      });
+      if (result.ok) {
+        appendCoachMsg(result.text);
+      } else {
+        appendCoachMsg(`Couldn't reply (${result.error}). Double-check your Gemini API key in Goals and your internet connection.`);
       }
     });
 
