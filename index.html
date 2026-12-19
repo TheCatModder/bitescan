@@ -965,7 +965,7 @@
     }
 
     async function fetchGeminiWithFallback(apiKey, payload) {
-      const models = ['gemini-3-flash-preview', 'gemini-2.5-flash'];
+      const models = ['gemini-3.5-flash-lite', 'gemini-3-flash-preview'];
       let lastError = 'No response from AI.';
       for (const model of models) {
         try {
