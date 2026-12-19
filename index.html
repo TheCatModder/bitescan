@@ -551,6 +551,20 @@
         </label>
       </div>
 
+      <!-- Offline Quick-Add Indian & Gym Foods -->
+      <div class="bg-surface border border-line rounded-2xl p-3 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-muted">⚡ Offline Quick-Add</span>
+          <span class="text-[10px] font-semibold text-muted">Works without internet</span>
+        </div>
+        <input id="offline-food-search" type="text" placeholder="Search idli, vada, egg, chicken, dal..."
+          oninput="renderOfflineFoodList(this.value)"
+          class="w-full bg-card border border-line rounded-xl px-3 py-2 text-xs font-medium text-ink focus:outline-none focus:border-forest" />
+        <div id="offline-food-results" class="max-h-36 overflow-y-auto space-y-1.5 no-scrollbar">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
       <form id="log-meal-form" class="space-y-3">
         <div>
           <label class="text-[11px] font-bold text-muted">Meal name</label>
@@ -617,24 +631,49 @@
     const FULL_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const MUSCLE_OPTIONS = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core', 'Glutes'];
 
-    const todayKey = () => new Date().toISOString().slice(0, 10);
+    const OFFLINE_FOODS = [
+      { name: '2 Boiled Eggs', cal: 155, protein: 13, carbs: 1, fat: 11 },
+      { name: '1 Idli (medium)', cal: 58, protein: 2, carbs: 12, fat: 0 },
+      { name: '4 Mini Idlis', cal: 110, protein: 3, carbs: 23, fat: 1 },
+      { name: '1 Medu Vada (medium)', cal: 155, protein: 4, carbs: 16, fat: 8 },
+      { name: '1 Medu Vada (small)', cal: 80, protein: 2, carbs: 9, fat: 4 },
+      { name: '1 Plain Dosa', cal: 165, protein: 4, carbs: 29, fat: 4 },
+      { name: '1 Masala Dosa', cal: 310, protein: 6, carbs: 45, fat: 12 },
+      { name: '1 Bowl Poha', cal: 250, protein: 5, carbs: 42, fat: 7 },
+      { name: '1 Bowl Upma', cal: 230, protein: 6, carbs: 36, fat: 7 },
+      { name: '100g Grilled Chicken Breast', cal: 165, protein: 31, carbs: 0, fat: 4 },
+      { name: '100g Paneer', cal: 265, protein: 18, carbs: 3, fat: 20 },
+      { name: '1 Bowl Dal Tadka', cal: 180, protein: 9, carbs: 24, fat: 6 },
+      { name: '1 Wheat Chapati / Roti', cal: 105, protein: 3, carbs: 20, fat: 2 },
+      { name: '1 Bowl Cooked Rice', cal: 205, protein: 4, carbs: 45, fat: 0 },
+      { name: '1 Scoop Whey Protein', cal: 120, protein: 24, carbs: 3, fat: 1 },
+      { name: '1 Banana', cal: 105, protein: 1, carbs: 27, fat: 0 },
+      { name: '1 Glass Milk (250ml)', cal: 150, protein: 8, carbs: 12, fat: 8 },
+      { name: '2 Tbsp Peanut Butter', cal: 190, protein: 8, carbs: 6, fat: 16 },
+      { name: '2 Tbsp Coconut Chutney', cal: 75, protein: 1, carbs: 3, fat: 6 },
+      { name: '1 Bowl Curd / Dahi', cal: 100, protein: 5, carbs: 7, fat: 5 },
+    ];
+
+    function todayKey() {
+      return new Date().toISOString().slice(0, 10);
+    }
 
     const defaultState = {
       goals: { calories: 2800, protein: 170, carbs: 300, fat: 85 },
-      meals: {}, // { 'YYYY-MM-DD': [{ id, name, cal, protein, carbs, fat, time }] }
-      water: {}, // { 'YYYY-MM-DD': number }
-      steps: {}, // { 'YYYY-MM-DD': number }
+      meals: {},
+      water: {},
+      steps: {},
       healthConnected: false,
-      reminders: {
-        breakfast: { enabled: false, time: '08:30', label: 'Breakfast' },
-        lunch:     { enabled: false, time: '13:30', label: 'Lunch' },
-        dinner:    { enabled: false, time: '20:30', label: 'Dinner' },
-        workout:   { enabled: false, time: '17:30', label: 'Workout' },
-      },
       workoutPrefs: {
-        muscles: ['Chest', 'Back', 'Arms'],
+        muscles: ['Chest', 'Back', 'Shoulders'],
         daysPerWeek: '4',
         equipment: 'Full Gym'
+      },
+      reminders: {
+        breakfast: { label: 'Breakfast', time: '08:30', enabled: false },
+        lunch: { label: 'Lunch', time: '13:30', enabled: false },
+        dinner: { label: 'Dinner', time: '20:30', enabled: false },
+        workout: { label: 'Workout', time: '18:00', enabled: false }
       },
       workouts: {
         activeSplit: 'Push',
@@ -712,35 +751,35 @@
 
     // =========================================================================
     // TODAY VIEW
-    // =========================================================================
-    function renderFoodWeekTimetable() {
-      const grid = document.getElementById('food-week-timetable');
-      const label = document.getElementById('food-selected-date-label');
-      if (!grid) return;
+    function openMealModal() {
+      document.getElementById('meal-modal').classList.remove('hidden');
+      const s = document.getElementById('offline-food-search');
+      if (s) s.value = '';
+      renderOfflineFoodList('');
+    }
+    function closeMealModal() { document.getElementById('meal-modal').classList.add('hidden'); }
 
-      const today = todayKey();
-      const weekDates = getWeekDateMap();
-
-      if (label) {
-        if (selectedFoodDate === today) {
-          label.textContent = 'Today';
-        } else {
-          const dt = new Date(selectedFoodDate + 'T00:00:00');
-          label.textContent = dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-        }
+    function renderOfflineFoodList(query = '') {
+      const box = document.getElementById('offline-food-results');
+      if (!box) return;
+      const q = query.trim().toLowerCase();
+      const matches = q
+        ? OFFLINE_FOODS.filter(f => f.name.toLowerCase().includes(q))
+        : OFFLINE_FOODS.slice(0, 6);
+      if (matches.length === 0) {
+        box.innerHTML = `<p class="text-[11px] text-muted text-center py-2">No offline match. Use AI Scanner above!</p>`;
+        return;
       }
-
-      grid.innerHTML = DAYS.map((day, idx) => {
-        const dKey = weekDates[idx];
-        const meals = state.meals[dKey] || [];
-        const cal = meals.reduce((s, m) => s + (Number(m.cal) || 0), 0);
-        const isSelected = dKey === selectedFoodDate;
-        const isToday = dKey === today;
+      box.innerHTML = matches.map((f, idx) => {
+        const safeName = f.name.replace(/'/g, "\\'");
         return `
-          <button type="button" onclick="selectFoodDate('${dKey}')"
-            class="flex flex-col items-center py-2 px-1 rounded-2xl border text-center transition ${isSelected ? 'bg-forest text-white border-forest' : isToday ? 'bg-forest-soft text-forest border-forest/30' : 'bg-surface text-ink border-line'}">
-            <span class="text-[10px] font-bold opacity-80">${day}</span>
-            <span class="text-[9px] font-extrabold mt-0.5 tabular-nums">${cal > 0 ? cal : '—'}</span>
+          <button type="button" onclick="fillMealForm({name:'${safeName}',cal:${f.cal},protein:${f.protein},carbs:${f.carbs},fat:${f.fat}}); showToast('Filled from offline list!');"
+            class="w-full bg-card hover:bg-forest-soft border border-line rounded-xl px-3 py-2 flex items-center justify-between text-left transition active:scale-[0.99]">
+            <div class="min-w-0">
+              <p class="text-xs font-bold text-ink truncate">${f.name}</p>
+              <p class="text-[10px] text-muted">${f.protein}g P • ${f.carbs}g C • ${f.fat}g F</p>
+            </div>
+            <span class="text-xs font-extrabold text-forest shrink-0 ml-2">${f.cal} kcal</span>
           </button>
         `;
       }).join('');
@@ -749,6 +788,34 @@
     function selectFoodDate(dateKey) {
       selectedFoodDate = dateKey;
       renderToday();
+    }
+
+    function renderFoodWeekTimetable() {
+      const grid = document.getElementById('food-week-timetable');
+      const labelEl = document.getElementById('food-selected-date-label');
+      if (!grid) return;
+      const now = new Date();
+      const today = todayKey();
+      const dayOfWeek = now.getDay();
+      if (labelEl) {
+        labelEl.textContent = selectedFoodDate === today ? 'Today' : selectedFoodDate;
+      }
+      grid.innerHTML = DAYS.map((day, idx) => {
+        const dt = new Date(now);
+        dt.setDate(now.getDate() - dayOfWeek + idx);
+        const key = dt.toISOString().slice(0, 10);
+        const isToday = key === today;
+        const isSelected = key === selectedFoodDate;
+        const count = (state.meals[key] || []).length;
+        return `
+          <button type="button" onclick="selectFoodDate('${key}')"
+            class="flex flex-col items-center py-2 px-1 rounded-2xl border text-center transition ${isSelected ? 'bg-forest text-white border-forest' : isToday ? 'bg-forest-soft text-forest border-forest/30' : 'bg-surface text-ink border-line'}">
+            <span class="text-[10px] font-bold opacity-80">${day}</span>
+            <span class="text-[11px] font-extrabold mt-0.5">${dt.getDate()}</span>
+            <span class="text-[9px] mt-0.5 leading-none">${count > 0 ? count + '🍽️' : '·'}</span>
+          </button>
+        `;
+      }).join('');
     }
 
     function renderToday() {
@@ -1550,26 +1617,26 @@
     function toggleApiKeyVisibility() {
       const input = document.getElementById('api-key-input');
       const btn = document.getElementById('api-key-toggle');
-      const isHidden = input.type === 'password';
-      input.type = isHidden ? 'text' : 'password';
-      if (btn) btn.textContent = isHidden ? 'Hide' : 'Show';
+      if (input.type === 'password') {
+        input.type = 'text';
+        btn.textContent = 'Hide';
+      } else {
+        input.type = 'password';
+        btn.textContent = 'Show';
+      }
     }
 
     document.getElementById('api-key-form').addEventListener('submit', e => {
       e.preventDefault();
-      const val = document.getElementById('api-key-input').value.trim();
-      if (val) {
-        localStorage.setItem(API_KEY_STORAGE, val);
-        showToast('API key saved!');
-      } else {
-        localStorage.removeItem(API_KEY_STORAGE);
-        showToast('API key cleared.');
-      }
+      const key = document.getElementById('api-key-input').value.trim();
+      if (key) localStorage.setItem(API_KEY_STORAGE, key);
+      else localStorage.removeItem(API_KEY_STORAGE);
       renderApiKeySettings();
+      showToast(key ? 'Gemini API key saved!' : 'Gemini API key removed.');
     });
 
     // =========================================================================
-    // COACH CHAT
+    // COACH CHAT MODAL
     // =========================================================================
     function openCoachModal() { document.getElementById('coach-modal').classList.remove('hidden'); }
     function closeCoachModal() { document.getElementById('coach-modal').classList.add('hidden'); }
@@ -1578,8 +1645,8 @@
       const box = document.getElementById('coach-messages');
       const div = document.createElement('div');
       div.className = isUser
-        ? 'ml-auto bg-forest text-white rounded-2xl rounded-tr-sm px-3.5 py-2.5 text-xs max-w-[85%]'
-        : 'bg-card border border-line text-ink rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-xs max-w-[85%] shadow-card whitespace-pre-wrap';
+        ? 'bg-forest text-white rounded-2xl rounded-tr-sm px-3.5 py-2.5 text-xs max-w-[85%] ml-auto shadow-sm whitespace-pre-wrap'
+        : 'bg-card border border-line rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-xs text-ink max-w-[85%] shadow-card whitespace-pre-wrap';
       div.textContent = text;
       box.appendChild(div);
       box.scrollTop = box.scrollHeight;
@@ -1599,13 +1666,65 @@
         return;
       }
 
-      const systemPrompt = `You are a friendly, casual personal trainer texting a client. Keep replies short, encouraging, and practical. Client prefs: focus muscles = ${state.workoutPrefs.muscles.join(', ')}, ${state.workoutPrefs.daysPerWeek} days/week, equipment = ${state.workoutPrefs.equipment}.`;
+      const systemPrompt = `You are a friendly, casual personal trainer texting a client. Keep replies short, encouraging, and practical.
+Client prefs: focus muscles = ${state.workoutPrefs.muscles.join(', ')}, ${state.workoutPrefs.daysPerWeek} days/week, equipment = ${state.workoutPrefs.equipment}.
+Current weekly schedule (0=Sun..6=Sat): ${JSON.stringify(state.workouts.schedule)}.
+Current splits: ${Object.keys(state.workouts.splits).join(', ')}.
+
+IMPORTANT: Whenever the user asks to create, change, or edit their workout split or weekly timetable, include a JSON block at the very end of your reply wrapped in \`\`\`json ... \`\`\` with this exact structure:
+{
+  "splits": {
+    "SplitName": [
+      { "name": "Exercise Name", "sets": [{ "w": 20, "r": 10, "done": false }, { "w": 20, "r": 10, "done": false }] }
+    ]
+  },
+  "schedule": { "0": "Rest", "1": "SplitName", "2": "Rest", "3": "SplitName", "4": "Rest", "5": "SplitName", "6": "Rest" }
+}
+Only include splits you want to add/update. Keep exercise weights realistic (0 for bodyweight). If the user is just chatting/asking a question and NOT asking to change their plan, do NOT include the JSON block.`;
       const result = await fetchGeminiWithFallback(apiKey, {
         contents: [{ parts: [{ text }] }],
         systemInstruction: { parts: [{ text: systemPrompt }] }
       });
       if (result.ok) {
-        appendCoachMsg(result.text);
+        const raw = result.text;
+        const jsonMatch = raw.match(/```json\s*([\s\S]*?)```/i);
+        const cleanReply = raw.replace(/```json[\s\S]*?```/i, '').trim() || 'Updated your plan below!';
+        appendCoachMsg(cleanReply);
+        if (jsonMatch) {
+          try {
+            const plan = JSON.parse(jsonMatch[1].trim());
+            const box = document.getElementById('coach-messages');
+            const card = document.createElement('div');
+            card.className = 'bg-forest-soft border border-forest/20 rounded-2xl p-3 max-w-[85%] space-y-2 shadow-card';
+            const splitNames = plan.splits ? Object.keys(plan.splits).join(', ') : 'Schedule';
+            card.innerHTML = `<p class="text-[11px] font-bold text-forest">Ready to apply: ${splitNames}</p>
+              <button type="button" class="w-full bg-forest hover:bg-forest-hover text-white text-xs font-bold py-2 rounded-xl active:scale-95">Apply to My Timetable</button>`;
+            card.querySelector('button').onclick = () => {
+              if (plan.splits && typeof plan.splits === 'object') {
+                state.workouts.splits = { ...state.workouts.splits, ...plan.splits };
+                const firstSplit = Object.keys(plan.splits)[0];
+                if (firstSplit) state.workouts.activeSplit = firstSplit;
+              }
+              if (plan.schedule && typeof plan.schedule === 'object') {
+                for (let d = 0; d <= 6; d++) {
+                  if (plan.schedule[d] !== undefined) state.workouts.schedule[d] = plan.schedule[d];
+                  else if (plan.schedule[String(d)] !== undefined) state.workouts.schedule[d] = plan.schedule[String(d)];
+                }
+              }
+              saveState();
+              renderWorkouts();
+              renderToday();
+              showToast('Coach updated your workout timetable!');
+              card.querySelector('button').textContent = 'Applied ✓';
+              card.querySelector('button').disabled = true;
+              card.querySelector('button').classList.add('opacity-70');
+            };
+            box.appendChild(card);
+            box.scrollTop = box.scrollHeight;
+          } catch (err) {
+            console.error('Could not parse Coach plan JSON:', err);
+          }
+        }
       } else {
         appendCoachMsg(`Couldn't reply (${result.error}). Double-check your Gemini API key in Goals and your internet connection.`);
       }
