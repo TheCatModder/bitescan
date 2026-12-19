@@ -474,7 +474,7 @@
         <div class="bg-card border border-line rounded-3xl p-5 shadow-card space-y-3">
           <div class="flex items-center justify-between">
             <h3 class="text-sm font-extrabold text-ink">Data Backup</h3>
-            <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-surface text-muted">v1.0</span>
+            <span id="app-version-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-surface text-muted">v1.0</span>
           </div>
           <p class="text-xs text-muted">
             Your data stays saved on this device automatically. Export a backup anytime if you switch phones or reinstall.
@@ -487,6 +487,10 @@
               Import JSON
               <input type="file" accept=".json,application/json" class="hidden" onchange="importBackup(event)" />
             </label>
+          </div>
+          <div class="pt-2 border-t border-line flex items-center justify-between text-[11px] text-muted">
+            <span class="font-bold">Latest update</span>
+            <span id="app-changelog-text" class="font-semibold text-ink truncate ml-2">Initial build</span>
           </div>
         </div>
       </section>
@@ -622,6 +626,26 @@
   <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-ink text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg"></div>
 
   <script>
+    const APP_VERSION = '1.8';
+    const APP_CHANGELOG = 'Version badge & Coach split controls';
+
+    // Auto-bust GitHub Pages / WebView cache on open
+    (async function checkForFreshVersion() {
+      try {
+        const res = await fetch(`${window.location.pathname}?_cb=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const html = await res.text();
+        const match = html.match(/const APP_VERSION = '([^']+)'/);
+        if (match && match[1] !== APP_VERSION) {
+          const url = new URL(window.location.href);
+          url.searchParams.set('v', match[1]);
+          window.location.replace(url.toString());
+        }
+      } catch (e) {
+        // Offline or network hiccup — just keep running cached version
+      }
+    })();
+
     // =========================================================================
     // STATE & PERSISTENCE
     // =========================================================================
@@ -1496,6 +1520,10 @@
       }
       renderReminders();
       renderApiKeySettings();
+      const verBadge = document.getElementById('app-version-badge');
+      if (verBadge) verBadge.textContent = `v${APP_VERSION}`;
+      const changelogEl = document.getElementById('app-changelog-text');
+      if (changelogEl) changelogEl.textContent = APP_CHANGELOG;
     }
 
     function renderReminders() {
